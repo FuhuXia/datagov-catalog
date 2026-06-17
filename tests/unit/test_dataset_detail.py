@@ -1,4 +1,5 @@
 import json
+import re
 from unittest.mock import patch
 
 import pytest
@@ -6,6 +7,11 @@ from bs4 import BeautifulSoup
 
 from app.utils import hint_from_dict
 from tests.fixtures import DATASET_ID, DEFAULT_LAST_HARVESTED_DATE
+
+
+def versioned_asset_url(filename):
+    path, extension = filename.rsplit(".", maxsplit=1)
+    return re.compile(rf"/{re.escape(path)}\.[^/]+\.{re.escape(extension)}(?:[?#]|$)")
 
 
 class TestDatasetDetail:
@@ -52,11 +58,6 @@ class TestDatasetDetail:
         # check the dataset description is present
         description = soup.select_one(".dataset-description").get_text(strip=True)
         assert description == "this is the test description"
-
-        feedback_button = soup.find("button", id="contact-btn")
-        assert feedback_button is not None
-        assert feedback_button.get("data-dataset-identifier") == "test"
-        assert "Feedback" in feedback_button.get_text(" ", strip=True)
 
         resources_details = soup.select_one("div.resources-section")
         assert resources_details is not None
@@ -193,11 +194,62 @@ class TestDatasetDetail:
 
     def test_dataset_detail_404(self, db_client):
         """
-        Test that accessing a non-existent dataset by slug or ID returns a 404 error.
+        Test that accessing a non-existent dataset by slug or ID returns a 404 error
+        with the HTML not-found page (rather than a JSON blob).
         """
         response = db_client.get("/dataset/does-not-exist")
-        # check response fails with 404
         assert response.status_code == 404
+        assert response.mimetype == "text/html"
+
+        soup = BeautifulSoup(response.text, "html.parser")
+        assert soup.select_one(".not-found-page") is not None
+        assert "Page not found" in soup.get_text()
+
+        return_link = soup.select_one(".not-found-page a.usa-button")
+        assert return_link is not None
+        assert return_link.get("href") == "/"
+
+        contact_link = soup.select_one(".not-found-page a.usa-button--outline")
+        assert contact_link is not None
+        assert contact_link.get("href") == "https://data.gov/contact/"
+        assert "Contact data.gov" in contact_link.get_text(strip=True)
+
+    def test_api_404_returns_json(self, db_client):
+        """
+        Test that a 404 from an API path returns the JSON error shape rather
+        than the HTML not-found page.
+        """
+        response = db_client.get("/api/does-not-exist")
+        assert response.status_code == 404
+        assert response.is_json
+        assert response.get_json() == {"message": "Not Found", "detail": {}}
+
+    def test_dataset_detail_contact_section(self, interface_with_dataset, db_client):
+        """
+        The Contact sidebar should render the contactPoint's name and email.
+        contactPoint is required by DCAT-US and enforced upstream by the
+        harvester, so it is always present on dataset records.
+        """
+        with patch("app.routes.interface", interface_with_dataset):
+            response = db_client.get("/dataset/test")
+
+        assert response.status_code == 200
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        contact_box = next(
+            (
+                h.find_parent("div", class_="sidebar-section")
+                for h in soup.select(".sidebar-section__heading")
+                if h.get_text(strip=True) == "Contact"
+            ),
+            None,
+        )
+        assert contact_box is not None
+        assert "Test Contact" in contact_box.get_text()
+
+        email_link = contact_box.select_one('a[href^="mailto:"]')
+        assert email_link is not None
+        assert email_link.get("href") == "mailto:test.contact@example.gov"
 
     def test_dataset_detail_return_to_search(self, interface_with_dataset, db_client):
         with patch("app.routes.interface", interface_with_dataset):
@@ -224,9 +276,13 @@ class TestDatasetDetail:
         assert map_div.get("data-geometry") is not None
 
         # Leaflet assets (conditionally included)
-        leaflet_css = soup.select_one('link[href*="leaflet.css"]')
-        leaflet_js = soup.select_one('script[src*="leaflet.js"]')
-        view_js = soup.select_one('script[src*="js/view_bbox_map.js"]')
+        leaflet_css = soup.find(
+            "link", href=versioned_asset_url("css/vendor/leaflet.css")
+        )
+        leaflet_js = soup.find(
+            "script", src=versioned_asset_url("js/vendor/leaflet.js")
+        )
+        view_js = soup.find("script", src=versioned_asset_url("js/view_bbox_map.js"))
         assert leaflet_css is not None
         assert leaflet_js is not None
         assert view_js is not None
@@ -256,9 +312,13 @@ class TestDatasetDetail:
         assert geometry_attr is not None
         assert json.loads(geometry_attr) == ds.translated_spatial
 
-        leaflet_css = soup.select_one('link[href*="leaflet.css"]')
-        leaflet_js = soup.select_one('script[src*="leaflet.js"]')
-        view_js = soup.select_one('script[src*="js/view_bbox_map.js"]')
+        leaflet_css = soup.find(
+            "link", href=versioned_asset_url("css/vendor/leaflet.css")
+        )
+        leaflet_js = soup.find(
+            "script", src=versioned_asset_url("js/vendor/leaflet.js")
+        )
+        view_js = soup.find("script", src=versioned_asset_url("js/view_bbox_map.js"))
         assert leaflet_css is not None
         assert leaflet_js is not None
         assert view_js is not None
@@ -281,9 +341,16 @@ class TestDatasetDetail:
         assert soup.select_one("#dataset-map") is None
 
         # No Leaflet assets
-        assert soup.select_one('link[href*="leaflet.css"]') is None
-        assert soup.select_one('script[src*="leaflet.js"]') is None
-        assert soup.select_one('script[src*="js/view_bbox_map.js"]') is None
+        assert (
+            soup.find("link", href=versioned_asset_url("css/vendor/leaflet.css"))
+            is None
+        )
+        assert (
+            soup.find("script", src=versioned_asset_url("js/vendor/leaflet.js")) is None
+        )
+        assert (
+            soup.find("script", src=versioned_asset_url("js/view_bbox_map.js")) is None
+        )
 
     @pytest.mark.parametrize(
         "dataset_detail_url",

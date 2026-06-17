@@ -198,6 +198,9 @@ def index():
     publisher = (request.args.get("publisher", None, type=str) or "").strip() or None
     spatial_filter = request.args.get("spatial_filter", None, type=str)
     spatial_geometry = request.args.get("spatial_geometry", type=str)
+    geography_label = (
+        request.args.get("geography_label", None, type=str) or ""
+    ).strip() or None
     spatial_within = _parse_bool_param(request.args.get("spatial_within"), True)
     sort_by = request.args.get("sort", "relevance") or "relevance"
     collection = request.args.get("collection", None, type=str)
@@ -413,6 +416,7 @@ def index():
         suggested_publishers=suggested_publishers,
         spatial_filter=spatial_filter,
         spatial_geometry=spatial_geometry,
+        geography_label=geography_label,
         search_result_geometries=search_result_geometries,
         spatial_within=spatial_within,
         from_hint=from_hint,
@@ -706,6 +710,9 @@ def organization_detail(slug: str):
     publisher = (request.args.get("publisher", None, type=str) or "").strip() or None
     spatial_filter = request.args.get("spatial_filter", None, type=str)
     spatial_geometry = request.args.get("spatial_geometry", type=str)
+    geography_label = (
+        request.args.get("geography_label", None, type=str) or ""
+    ).strip() or None
     spatial_within = _parse_bool_param(request.args.get("spatial_within"), True)
     sort_by = request.args.get("sort", default="relevance")
 
@@ -804,6 +811,7 @@ def organization_detail(slug: str):
         publisher=publisher,
         spatial_filter=spatial_filter,
         spatial_geometry=spatial_geometry,
+        geography_label=geography_label,
         spatial_within=spatial_within,
         search_result_geometries=search_result_geometries,
         suggested_keywords=suggested_keywords,
@@ -1045,11 +1053,169 @@ def get_location_by_id_api(location_id, **kwargs):
     )
 
 
+@api.get("/api/dataset/<slug_or_id>")
+@api.output(SearchResults)
+@api.doc(description="Get a single opensearch document based on slug name")
+def get_document_by_dataset_slug(slug_or_id: str):
+    """
+    gets a single document based on the dataset slug name or dataset id
+    """
+    try:
+        document = interface.get_document_by_slug(slug_or_id)
+        response = jsonify(document)
+
+        if document.total == 0:
+            response.status_code = 404
+
+    except Exception as e:
+        logger.exception("Failed to fetch document by slug")
+        response = jsonify(
+            {"error": "Failed to fetch document by slug", "message": str(e)}
+        )
+        response.status_code = 500
+
+    return response
+
+
 @main.route("/openapi/docs", methods=["GET"])
 def openapi_docs():
     return render_template("swagger.html")
 
 
+def style_guide_icons():
+    sample_sections = [
+        {
+            "title": "Dedicated icons",
+            "description": (
+                "Formats with a matching SVG render the file-type icon with no badge."
+            ),
+            "samples": [
+                {"format": "CSV", "label": "Sample data export"},
+                {"format": "application/json", "label": "DCAT-US metadata"},
+                {"format": "application/xml", "label": "FGDC metadata record"},
+                {"format": "application/rdf+xml", "label": "Linked-data manifest"},
+                {"format": "PDF", "label": "Codebook"},
+                {"format": "ZIP", "label": "Bulk archive"},
+                {"format": "XLSX", "label": "Quarterly workbook"},
+                {"format": "DOCX", "label": "Methodology document"},
+                {"format": "HTML", "label": "Project landing page"},
+                {"format": "TXT", "label": "Readme"},
+                {"format": "application/geo+json", "label": "Boundaries (GeoJSON)"},
+                {"format": "PNG", "label": "Map preview"},
+                {"format": "API", "label": "REST endpoint"},
+            ],
+        },
+        {
+            "title": "Short badge overlays",
+            "description": (
+                "Unrecognized formats use the shared file outline with a short "
+                "extension label rendered as SVG text."
+            ),
+            "samples": [
+                {"format": "KML", "label": "Aerial overlay (KML)"},
+                {"format": "WMS", "label": "Web Map Service"},
+                {"format": "WFS", "label": "Web Feature Service"},
+                {"format": "GML", "label": "Geography Markup"},
+                {"format": "SHP", "label": "Shapefile"},
+                {
+                    "format": "application/vnd.google-earth.kml+xml",
+                    "label": "KML (vendor MIME)",
+                },
+                {"format": "application/vnd.ogc.wms", "label": "WMS (vendor MIME)"},
+            ],
+        },
+        {
+            "title": "Long formats (truncated badges & subtitles)",
+            "description": (
+                "Long MIME types and extension strings truncate in the format "
+                "subtitle. Hover to see the full value."
+            ),
+            "samples": [
+                {
+                    "format": "application/octet-stream",
+                    "label": "Binary download (octet-stream)",
+                },
+                {
+                    "format": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "label": "Excel workbook (long vendor MIME)",
+                },
+                {
+                    "format": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "label": "Word document (long vendor MIME)",
+                },
+                {
+                    "format": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    "label": "PowerPoint deck (long vendor MIME)",
+                },
+                {
+                    "format": "application/vnd.unknown-format",
+                    "label": "Unknown vendor format",
+                },
+                {
+                    "format": "application/vnd.esri.mapserver",
+                    "label": "Esri MapServer endpoint",
+                },
+                {
+                    "format": "ARCGIS GEOSERVICES REST API",
+                    "label": "ArcGIS GeoService",
+                },
+                {
+                    "format": "application/vnd.mapbox-vector-tile",
+                    "label": "Mapbox vector tiles",
+                },
+                {
+                    "format": "application/x-netcdf",
+                    "label": "NetCDF scientific dataset",
+                },
+                {
+                    "format": "application/x-protobuf",
+                    "label": "Protocol buffer payload",
+                },
+                {
+                    "format": "application/x-msdownload",
+                    "label": "Windows executable download",
+                },
+                {
+                    "format": "application/x-zip-compressed",
+                    "label": "ZIP archive (x-zip-compressed)",
+                },
+                {
+                    "format": "text/tab-separated-values",
+                    "label": "Tab-separated values export",
+                },
+                {
+                    "format": "application/vnd.geo+json",
+                    "label": "GeoJSON (vendor geo+json MIME)",
+                },
+                {
+                    "format": "application/vnd.sqlite3",
+                    "label": "SQLite database file",
+                },
+                {
+                    "format": "model/vnd.collada+xml",
+                    "label": "COLLADA 3D model",
+                },
+                {
+                    "format": "verylongformatnamewithouticon",
+                    "label": "Extremely long plain format string",
+                },
+            ],
+        },
+    ]
+    return render_template("style_guide_icons.html", sample_sections=sample_sections)
+
+
 def register_routes(app):
     app.register_blueprint(main)
     app.register_blueprint(api)
+
+    from app.dev_routes import register_dev_routes
+
+    register_dev_routes(app)
+
+    if app.config.get("IS_LOCAL"):
+        app.add_url_rule(
+            "/style-guide/icons",
+            view_func=style_guide_icons,
+            methods=["GET"],
+        )

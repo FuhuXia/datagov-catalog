@@ -14,16 +14,16 @@ jobs:
     name: Python lint
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 1
       - name: Set up Python ${{ env.PY_VERSION }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PY_VERSION }}
 
       - name: Install Poetry
-        uses: abatilo/actions-poetry@v3
+        uses: abatilo/actions-poetry@v4
         with:
           poetry-version: ${{ env.POETRY_VERSION }}
           poetry-plugins: "poetry-plugin-export"
@@ -42,16 +42,16 @@ jobs:
     name: Pytests
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 1
       - name: Set up Python ${{ env.PY_VERSION }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PY_VERSION }}
 
       - name: Install Poetry
-        uses: abatilo/actions-poetry@v3
+        uses: abatilo/actions-poetry@v4
         with:
           poetry-version: ${{ env.POETRY_VERSION }}
           poetry-plugins: "poetry-plugin-export"
@@ -60,6 +60,9 @@ jobs:
         run: |
           poetry env use ${{ env.PY_VERSION }}
           poetry install
+
+      - name: Create local env file
+        run: cp .env.sample .env
 
       - name: Run Pytest
         run: make test-ci
@@ -70,16 +73,16 @@ jobs:
     name: Playwright tests
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 1
       - name: Set up Python ${{ env.PY_VERSION }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PY_VERSION }}
 
       - name: Install Poetry
-        uses: abatilo/actions-poetry@v3
+        uses: abatilo/actions-poetry@v4
         with:
           poetry-version: ${{ env.POETRY_VERSION }}
           poetry-plugins: "poetry-plugin-export"
@@ -95,6 +98,9 @@ jobs:
 
       - name: Build static files
         run: make install-static
+
+      - name: Create local env file
+        run: cp .env.sample .env
 
       - name: Start Docker Services
         run: make up
@@ -115,22 +121,22 @@ jobs:
     continue-on-error: true
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 1
 
       - name: Set up Python ${{ env.PY_VERSION }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PY_VERSION }}
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '18'
 
       - name: Install Poetry
-        uses: abatilo/actions-poetry@v3
+        uses: abatilo/actions-poetry@v4
         with:
           poetry-version: ${{ env.POETRY_VERSION }}
           poetry-plugins: "poetry-plugin-export"
@@ -142,6 +148,9 @@ jobs:
 
       - name: Install Node Dependencies
         run: npm install
+
+      - name: Create local env file
+        run: cp .env.sample .env
 
       - name: Start Docker Services
         run: make up
@@ -166,7 +175,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Deploy via composite action
         uses: ./.github/actions/deploy
         with:
